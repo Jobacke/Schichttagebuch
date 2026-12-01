@@ -653,6 +653,10 @@ export default function TeamRoster() {
       }
 
       const newShifts = myRosterShifts.map(s => {
+        const cleanCode = String(s.code || '').replace(/\*+$/, '').trim().toUpperCase();
+        const configuredCode = (store.settings?.shiftCodes || []).find(
+          c => c?.code && String(c.code).trim().toUpperCase() === cleanCode
+        );
         const partnerStr = s.partner || getPartnersForShiftFromRoster(s.date, s.code, roster) || '';
         const base = buildShiftFromPreset({
           dateStr: s.date,
@@ -662,8 +666,9 @@ export default function TeamRoster() {
         });
         return {
           ...base,
-          startTime: s.startTime || base.startTime,
-          endTime: s.endTime || base.endTime,
+          station: configuredCode?.station || base.station || s.station,
+          startTime: configuredCode?.startTime || base.startTime || s.startTime,
+          endTime: configuredCode?.endTime || base.endTime || s.endTime,
           partner: partnerStr
         };
       });

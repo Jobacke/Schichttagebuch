@@ -160,13 +160,18 @@ function sanitizeAndMigrateSettings(raw) {
     }
     seenCodes.add(codeStr);
     const preset = SHIFT_PRESETS[codeStr] || getPresetForCode(codeStr) || {};
+    const isOldDefaultPals =
+      codeStr === 'PALS' &&
+      !c.userCustomized &&
+      c.startTime === '08:00' &&
+      (c.endTime === '17:00' || c.endTime === '13:00');
     const enriched = {
       ...c,
       id: c.id || `preset_${codeStr}`,
       code: codeStr,
-      hours: c.hours ?? preset.hours ?? 8.2,
-      startTime: c.startTime || preset.startTime || '06:54',
-      endTime: c.endTime || preset.endTime || '15:06',
+      hours: isOldDefaultPals ? 8.0 : (c.hours ?? preset.hours ?? 8.2),
+      startTime: isOldDefaultPals ? '09:00' : (c.startTime || preset.startTime || '06:54'),
+      endTime: isOldDefaultPals ? '17:00' : (c.endTime || preset.endTime || '15:06'),
       shiftTypeName: (!c.shiftTypeName || FANTASY_SHIFT_TYPES.has(String(c.shiftTypeName).toLowerCase()))
         ? (preset.shiftTypeName || 'Frühschicht')
         : c.shiftTypeName,
@@ -181,6 +186,7 @@ function sanitizeAndMigrateSettings(raw) {
         : c.callSign
     };
     if (
+      enriched.hours !== c.hours ||
       enriched.startTime !== c.startTime ||
       enriched.endTime !== c.endTime ||
       enriched.station !== c.station ||
@@ -404,6 +410,28 @@ export function StoreProvider({ children }) {
           const ym = (s.date || '').slice(0, 7);
           if (/^\d{4}-\d{2}$/.test(ym)) monthsWithGarbage.add(ym);
           return;
+        }
+        // Automatically repair PALS shifts that previously received CareMan's 08:00–13:00 placeholder time
+        if (code === 'PALS' && s.startTime === '08:00' && s.endTime === '13:00') {
+          const cfgPals = (settingsRef.current?.shiftCodes || []).find(
+            c => c?.code && String(c.code).trim().toUpperCase() === 'PALS'
+          );
+          const palsPreset = SHIFT_PRESETS['PALS'];
+          const cfgHasUnmigratedDefault =
+            !cfgPals?.userCustomized &&
+            cfgPals?.startTime === '08:00' &&
+            (cfgPals?.endTime === '17:00' || cfgPals?.endTime === '13:00');
+          const targetStart = (cfgPals?.startTime && !cfgHasUnmigratedDefault)
+            ? cfgPals.startTime
+            : palsPreset.startTime;
+          const targetEnd = (cfgPals?.endTime && !cfgHasUnmigratedDefault)
+            ? cfgPals.endTime
+            : palsPreset.endTime;
+          const targetStation = cfgPals?.station || palsPreset.station;
+          s.startTime = targetStart;
+          s.endTime = targetEnd;
+          if (targetStation) s.station = targetStation;
+          shiftsToUpsertInCleanup.push({ ...s, updatedAt: Date.now() });
         }
         // Automatically repair any valid shift that previously got fantasy fallback values ("Hauptwache" / "R-RTW-1" / "Florian..." / "Tagdienst")
         if (

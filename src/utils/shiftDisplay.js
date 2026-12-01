@@ -29,8 +29,8 @@ export const resolveShiftDetails = (s, storeSettings) => {
 
     const preset = rawCode ? (SHIFT_PRESETS[rawCode] || {}) : {};
     const rawType = s.shiftTypeName || typeObj?.name || codeObj?.shiftTypeName || preset.shiftTypeName || resolveShiftTypeName(s, storeSettings) || '';
-    const station = s.station || preset.station || '';
-    const vehicle = s.vehicle || preset.vehicle || '';
+    const station = s.station || codeObj?.station || preset.station || '';
+    const vehicle = s.vehicle || codeObj?.vehicle || preset.vehicle || '';
 
     const colorInfo = getShiftColor(rawType, rawCode, station, vehicle);
 

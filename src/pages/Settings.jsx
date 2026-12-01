@@ -395,7 +395,8 @@ function CodeEditModal({ isOpen, initialData, onClose, onSave, storeSettings }) 
             ...formData,
             code: formData.code.trim().toUpperCase(),
             hours: parseFloat(formData.hours) || 0,
-            shiftTypeName: typeName
+            shiftTypeName: typeName,
+            userCustomized: true
         });
         onClose();
     };

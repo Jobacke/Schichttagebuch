@@ -127,6 +127,10 @@ export async function transferPersonalRosterToJournal({
   const safeTimesOverride = isCorruptedPersonalTimes ? {} : (personalTimesOverride || {});
 
   const newShifts = personalShifts.map(s => {
+    const cleanCode = String(s.code || '').replace(/\*+$/, '').trim().toUpperCase();
+    const configuredCode = (effectiveSettings?.shiftCodes || []).find(
+      c => c?.code && String(c.code).trim().toUpperCase() === cleanCode
+    );
     const partnerStr = s.partner || getPartnersForShiftFromRoster(s.date, s.code, rosterToUse) || '';
     const base = buildShiftFromPreset({
       dateStr: s.date,
@@ -134,10 +138,38 @@ export async function transferPersonalRosterToJournal({
       partner: partnerStr,
       storeSettings: effectiveSettings
     });
-    const defaultStart = s.startTime || base.startTime;
-    const defaultEnd = s.endTime || base.endTime;
+    // User-configured shift code times & station (Einstellungen → Schichtkürzel) take priority over preset defaults
+    const defaultStart = configuredCode?.startTime || base.startTime || s.startTime;
+    const defaultEnd = configuredCode?.endTime || base.endTime || s.endTime;
+    const defaultStation = configuredCode?.station || base.station || s.station;
+
     const customTime = safeTimesOverride?.[s.date];
     let useCustom = Boolean(customTime?.startTime && customTime?.endTime);
+
+    // Never let CareMan Istplan placeholder times (e.g. 08:00–13:00 for PALS) overwrite PALS,
+    // user-customized shift codes, or Fortbildung codes when CareMan reports a truncated block
+    const isPalsCode = cleanCode === 'PALS';
+    const isFortbildungCode = ['PALS', 'ACLS', 'SMT', 'RAJ', 'LGI'].includes(cleanCode);
+    if (isPalsCode || configuredCode?.userCustomized) {
+      useCustom = false;
+    } else if (useCustom && isFortbildungCode) {
+      const parseMins = (t) => {
+        const [h, m] = String(t || '').split(':').map(Number);
+        return (!isNaN(h) && !isNaN(m)) ? h * 60 + m : NaN;
+      };
+      const cStart = parseMins(customTime.startTime);
+      const cEnd = parseMins(customTime.endTime);
+      const dStart = parseMins(defaultStart);
+      const dEnd = parseMins(defaultEnd);
+      if (!isNaN(cStart) && !isNaN(cEnd) && !isNaN(dStart) && !isNaN(dEnd)) {
+        const cDur = cEnd >= cStart ? cEnd - cStart : cEnd + 1440 - cStart;
+        const dDur = dEnd >= dStart ? dEnd - dStart : dEnd + 1440 - dStart;
+        if (dDur >= 420 && cDur < 390) {
+          useCustom = false;
+        }
+      }
+    }
+
     if (useCustom && defaultStart) {
       const defH = parseInt(defaultStart.split(':')[0], 10);
       const cusH = parseInt(customTime.startTime.split(':')[0], 10);
@@ -147,7 +179,7 @@ export async function transferPersonalRosterToJournal({
     }
     return {
       ...base,
-      station: s.station || base.station,
+      station: defaultStation,
       startTime: useCustom ? customTime.startTime : defaultStart,
       endTime: useCustom ? customTime.endTime : defaultEnd,
       partner: partnerStr

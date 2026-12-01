@@ -287,10 +287,10 @@ export const SHIFT_PRESETS = {
   'PALS': {
     code: 'PALS',
     shiftTypeName: 'Fortbildung',
-    startTime: '08:00',
+    startTime: '09:00',
     endTime: '17:00',
-    hours: 9.0,
-    station: 'Wache Sendling',
+    hours: 8.0,
+    station: 'Wache Obersendling',
     vehicle: 'Fortbildung',
     callSign: 'Fortbildung'
   },
@@ -401,18 +401,18 @@ export function buildShiftFromPreset({ dateStr, code, partner = '', storeSetting
   const preset = getPresetForCode(code);
   const cleanCode = code ? code.trim().toUpperCase() : '';
 
-  // Match or create codeId
+  // Match configured shift code from Einstellungen → Schichtkürzel & Zeiten (takes priority over hardcoded presets!)
   const foundCode = (storeSettings.shiftCodes || []).find(
-    c => c.code.toUpperCase() === cleanCode
+    c => c?.code && c.code.trim().toUpperCase() === cleanCode
   );
   const codeId = foundCode ? foundCode.id : (preset ? `preset_${cleanCode}` : '');
 
   // Match typeId
-  const typeName = preset?.shiftTypeName || 'Tagschicht';
+  const typeName = foundCode?.shiftTypeName || preset?.shiftTypeName || 'Tagschicht';
   const foundType = (storeSettings.shiftTypes || []).find(
-    t => t.name.toLowerCase() === typeName.toLowerCase()
+    t => (foundCode?.typeId && t.id === foundCode.typeId) || t.name.toLowerCase() === typeName.toLowerCase()
   );
-  const typeId = foundType ? foundType.id : (storeSettings.shiftTypes?.[0]?.id || 'type_tag');
+  const typeId = foundType ? foundType.id : (foundCode?.typeId || storeSettings.shiftTypes?.[0]?.id || 'type_tag');
 
   return {
     id: crypto.randomUUID(),
@@ -420,12 +420,12 @@ export function buildShiftFromPreset({ dateStr, code, partner = '', storeSetting
     code: cleanCode,
     codeId: codeId,
     typeId: typeId,
-    shiftTypeName: typeName,
-    startTime: preset?.startTime || '06:54',
-    endTime: preset?.endTime || '15:06',
-    station: preset?.station || 'Wache Sendling',
-    vehicle: preset?.vehicle || 'RTW Akkon Sendling 71/1',
-    callSign: preset?.callSign || 'Akkon Sendling 71/1',
+    shiftTypeName: foundType?.name || typeName,
+    startTime: foundCode?.startTime || preset?.startTime || '06:54',
+    endTime: foundCode?.endTime || preset?.endTime || '15:06',
+    station: foundCode?.station || preset?.station || 'Wache Sendling',
+    vehicle: foundCode?.vehicle || preset?.vehicle || 'RTW Akkon Sendling 71/1',
+    callSign: foundCode?.callSign || preset?.callSign || 'Akkon Sendling 71/1',
     partner: partner || '',
     timestamp: Date.now()
   };

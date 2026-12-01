@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { CheckCircle2, Moon, Sun } from 'lucide-react';
+import { CheckCircle2, CloudOff, KeyRound, Moon, Sun } from 'lucide-react';
 import { APP_VERSION } from '../version';
 import Navigation from './Navigation';
 import { useAuth } from '../context/AuthContext';
@@ -53,7 +53,7 @@ if (typeof window !== 'undefined') {
 }
 
 export default function Layout() {
-    const { currentUser } = useAuth();
+    const { currentUser, isBoardEmbedded, openCloudLogin } = useAuth();
     const { store, addShifts, deleteShifts, ensureCodesAndTypes } = useStore();
     const [autoImportToast, setAutoImportToast] = useState(null);
     const [theme, setTheme] = useState(() =>
@@ -328,6 +328,59 @@ export default function Layout() {
                 </div>
             </header>
             <main style={{ flex: 1, width: '100%', maxWidth: '600px', margin: '0 auto' }}>
+                {currentUser?.isDefaultUser && (
+                    <div
+                        role="status"
+                        style={{
+                            margin: '12px 14px 0 14px',
+                            padding: '11px 13px',
+                            borderRadius: '14px',
+                            background: 'rgb(var(--rgb-warning) / 0.12)',
+                            border: '1px solid rgb(var(--rgb-warning) / 0.42)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '10px',
+                            flexWrap: 'wrap'
+                        }}
+                    >
+                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '9px', flex: '1 1 220px', minWidth: 0 }}>
+                            <CloudOff size={18} style={{ color: 'var(--c-warning-strong)', flexShrink: 0, marginTop: '1px' }} />
+                            <div style={{ fontSize: '12.5px', lineHeight: 1.4, color: 'var(--c-text)' }}>
+                                <div style={{ fontWeight: 800 }}>
+                                    {isBoardEmbedded ? 'Board-Ansicht nicht mit Cloud-Konto verbunden' : 'Nur lokaler Modus – Cloud-Sync aus'}
+                                </div>
+                                <div style={{ color: 'var(--c-text-muted)', marginTop: '2px' }}>
+                                    {isBoardEmbedded
+                                        ? 'Einmal kurz anmelden, um deinen gespeicherten Dienstplan & DP aktualisieren dauerhaft im Board zu laden.'
+                                        : 'Melde dich an, um deinen gespeicherten Dienstplan aus der Cloud zu laden.'}
+                                </div>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={openCloudLogin}
+                            style={{
+                                background: 'var(--color-primary)',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '10px',
+                                padding: '8px 12px',
+                                fontSize: '12.5px',
+                                fontWeight: 800,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                cursor: 'pointer',
+                                whiteSpace: 'nowrap',
+                                flexShrink: 0
+                            }}
+                        >
+                            <KeyRound size={14} />
+                            <span>Anmelden</span>
+                        </button>
+                    </div>
+                )}
                 <Outlet />
             </main>
             <Navigation />

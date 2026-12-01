@@ -612,28 +612,33 @@ export function openCareManLiveWindow(targetYearMonth) {
   // On macOS (Safari / Chrome), trigger the local CareMan Auto-Pilot Daemon (http://127.0.0.1:3847)
   // which controls the login window via CDP, fills username & password automatically, waits for manual Airlock 2FA,
   // opens Dienstplan Bayern (?date=...), extracts all 3 stations, and returns straight back to the App in Safari!
+  // Inside the Board iframe (https://board.vjbackhaus.de), navigating the iframe directly to http://127.0.0.1
+  // gets blocked as Mixed Content; therefore when embedded we first try the daemon JSON API (/ping + /api/start)
+  // and otherwise seamlessly fall back to the Cloud-Autopilot!
   const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
   const isTouchDevice = typeof navigator !== 'undefined' && Number(navigator.maxTouchPoints) > 1;
   const isMacDesktop = /Macintosh|Mac OS X/i.test(ua) && !/iPhone|iPad|iPod|Mobile/i.test(ua) && !isTouchDevice;
-  if (isMacDesktop) {
-    const returnOrigin = (typeof window !== 'undefined' && window.location && window.location.origin)
-      ? window.location.origin
-      : 'https://schicht.vjbackhaus.de';
-    const daemonStartUrl =
-      `http://127.0.0.1:3847/start?ym=${encodeURIComponent(ym)}` +
-      `&date=${encodeURIComponent(targetDate)}` +
-      `&user=${encodeURIComponent(username)}` +
-      `&pass=${encodeURIComponent(password)}` +
-      `&returnOrigin=${encodeURIComponent(returnOrigin)}`;
+  const isEmbeddedInParent = (() => {
+    try { return typeof window !== 'undefined' && !!window.parent && window.parent !== window; } catch { return false; }
+  })();
+  const returnOrigin = (typeof window !== 'undefined' && window.location && window.location.origin)
+    ? window.location.origin
+    : 'https://schicht.vjbackhaus.de';
+  const daemonQuery =
+    `ym=${encodeURIComponent(ym)}` +
+    `&date=${encodeURIComponent(targetDate)}` +
+    `&user=${encodeURIComponent(username)}` +
+    `&pass=${encodeURIComponent(password)}` +
+    `&returnOrigin=${encodeURIComponent(returnOrigin)}`;
+  const daemonStartUrl = `http://127.0.0.1:3847/start?${daemonQuery}`;
+  if (isMacDesktop && !isEmbeddedInParent) {
     window.location.href = daemonStartUrl;
     return;
   }
 
-  // On iPhone / mobile (or non-Mac environments):
-  // Connect to the CareMan Auto-Pilot Cloud Bridge (Firestore) so the background Auto-Pilot
-  // automatically enters Username & Password, triggers the Airlock 2FA push on the iPhone,
-  // extracts all 3 stations (München, Obersendling, Hohenbrunn), and delivers the shifts
-  // live into the iPhone App without getting stuck on the Safari login screen!
+  // On iPhone / mobile (or embedded inside Board on Mac/iPad):
+  // Connect to the CareMan Auto-Pilot (local Mac daemon API when reachable, otherwise Cloud Bridge)
+  // so it enters credentials, triggers Airlock 2FA, extracts all 3 stations, and delivers shifts live!
   if (typeof document !== 'undefined') {
     const existingOverlay = document.getElementById('careman-iphone-autopilot-modal');
     if (existingOverlay) existingOverlay.remove();
@@ -657,9 +662,15 @@ export function openCareManLiveWindow(targetYearMonth) {
           🚀 Starte automatische Anmeldung & 3-Wachen-Abruf für ${ym}...
         </div>
         <div style="display:flex;flex-direction:column;gap:10px;">
-          <a id="cm-ip-airlock" href="airlock2fa://" style="display:none;text-decoration:none;background:linear-gradient(135deg,#0284c7,#0369a1);color:#ffffff;border:1px solid rgba(56,189,248,0.6);padding:12px 16px;border-radius:12px;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 4px 16px rgba(2,132,199,0.4);">
+          <a id="cm-ip-airlock" href="airlock2fa://" target="_top" style="display:none;text-decoration:none;background:linear-gradient(135deg,#0284c7,#0369a1);color:#ffffff;border:1px solid rgba(56,189,248,0.6);padding:12px 16px;border-radius:12px;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 4px 16px rgba(2,132,199,0.4);">
             🔓 Airlock 2FA öffnen (Face ID)
           </a>
+          <button id="cm-ip-login" style="display:none;background:linear-gradient(135deg,#10b981,#059669);color:#ffffff;border:1px solid rgba(52,211,153,0.65);padding:12px 16px;border-radius:12px;font-size:14px;font-weight:800;cursor:pointer;box-shadow:0 4px 16px rgba(16,185,129,0.35);">
+            🔑 Jetzt mit Cloud-Konto anmelden
+          </button>
+          <button id="cm-ip-daemon-tab" style="display:none;background:rgba(16,185,129,0.16);color:#34d399;border:1px solid rgba(52,211,153,0.4);padding:10px 14px;border-radius:11px;font-size:12.5px;font-weight:700;cursor:pointer;">
+            💻 Lokalen Mac-Auto-Pilot im neuen Tab öffnen
+          </button>
           <button id="cm-ip-fallback" style="background:rgba(56,189,248,0.14);color:#38bdf8;border:1px solid rgba(56,189,248,0.35);padding:10px 14px;border-radius:11px;font-size:12.5px;font-weight:700;cursor:pointer;">
             Alternativ: Direkt im Browser mit Lesezeichen öffnen
           </button>
@@ -731,17 +742,46 @@ export function openCareManLiveWindow(targetYearMonth) {
     const msgEl = overlay.querySelector('#cm-ip-msg');
     const spinEl = overlay.querySelector('#cm-ip-spin');
     const airlockBtn = overlay.querySelector('#cm-ip-airlock');
+    const loginBtn = overlay.querySelector('#cm-ip-login');
+    const daemonTabBtn = overlay.querySelector('#cm-ip-daemon-tab');
     const cancelBtn = overlay.querySelector('#cm-ip-cancel');
     const fallbackBtn = overlay.querySelector('#cm-ip-fallback');
 
     let ghToken = null;
+    let usingLocalDaemon = false;
+
+    if (loginBtn) {
+      loginBtn.onclick = () => {
+        stopped = true;
+        cleanup();
+        overlay.remove();
+        try {
+          window.dispatchEvent(new CustomEvent('schichttagebuch-open-cloud-login'));
+        } catch {
+          /* ignore */
+        }
+      };
+    }
+
+    if (daemonTabBtn) {
+      daemonTabBtn.onclick = () => {
+        stopped = true;
+        cleanup();
+        overlay.remove();
+        window.open(daemonStartUrl, '_blank', 'noopener');
+      };
+    }
 
     if (fallbackBtn) {
       fallbackBtn.onclick = () => {
         stopped = true;
         cleanup();
         overlay.remove();
-        window.location.href = targetCareManUrl;
+        if (isEmbeddedInParent) {
+          window.open(targetCareManUrl, '_blank', 'noopener');
+        } else {
+          window.location.href = targetCareManUrl;
+        }
       };
     }
 
@@ -750,6 +790,9 @@ export function openCareManLiveWindow(targetYearMonth) {
         stopped = true;
         cleanup();
         overlay.remove();
+        if (usingLocalDaemon) {
+          try { await fetch('http://127.0.0.1:3847/api/cancel', { cache: 'no-store' }); } catch { /* ignore */ }
+        }
         if (ghToken) {
           try {
             const getR = await fetch(`${bridgeIssueUrl}?t=${Date.now()}`, {
@@ -817,11 +860,87 @@ export function openCareManLiveWindow(targetYearMonth) {
       };
 
       try {
-        // GitHub token comes from the user's private Firestore area (Settings), never from the source code
+        // On Mac Desktop inside the Board iframe, first try the local CareMan daemon API (without leaving the iframe)
+        if (isMacDesktop && isEmbeddedInParent) {
+          let daemonOnline = false;
+          try {
+            const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const t = ctrl ? setTimeout(() => ctrl.abort(), 1200) : null;
+            const pingRes = await fetch(`http://127.0.0.1:3847/ping?t=${Date.now()}`, {
+              cache: 'no-store',
+              signal: ctrl?.signal
+            });
+            if (t) clearTimeout(t);
+            daemonOnline = Boolean(pingRes && pingRes.ok);
+          } catch {
+            daemonOnline = false;
+          }
+
+          if (daemonOnline && !stopped) {
+            usingLocalDaemon = true;
+            showMsg(`💻 Starte lokalen Mac-Auto-Pilot für ${ym} …`);
+            const startRes = await fetch(`http://127.0.0.1:3847/api/start?${daemonQuery}`, { cache: 'no-store' }).catch(() => null);
+            if (startRes && startRes.ok) {
+              const startData = await startRes.json().catch(() => ({}));
+              const localJobId = startData?.jobId;
+              const localStartedAt = Date.now();
+              while (!stopped && Date.now() - localStartedAt < 8 * 60 * 1000) {
+                await waitOrWake(350);
+                if (stopped) return;
+                const stRes = await fetch(`http://127.0.0.1:3847/job-status?t=${Date.now()}`, { cache: 'no-store' }).catch(() => null);
+                if (!stRes || !stRes.ok) continue;
+                const st = await stRes.json().catch(() => null);
+                if (!st || (localJobId && st.id !== localJobId)) continue;
+                if (st.stepMessage && st.status === 'running') showMsg(st.stepMessage);
+                if (st.status === 'done' && st.resultJson && st.resultJson.length > 20) {
+                  stopped = true;
+                  cleanup();
+                  if (msgEl) {
+                    msgEl.style.borderColor = '#10b981';
+                    msgEl.style.color = '#34d399';
+                    msgEl.textContent = `✅ Alle 3 Wachen (${ym}) geladen – trage Dienste & PartnerInnen ein...`;
+                  }
+                  window.postMessage({ type: 'CAREMAN_LIVE_SYNC_RESULT', payload: st.resultJson }, '*');
+                  setTimeout(() => overlay.remove(), 900);
+                  return;
+                }
+                if (st.status === 'error') {
+                  finalFailure(st.stepMessage || st.error || '⚠️ Fehler im lokalen Mac-Auto-Pilot.');
+                  return;
+                }
+              }
+              if (!stopped) {
+                finalFailure('⚠️ Zeitüberschreitung beim lokalen Mac-Auto-Pilot.');
+              }
+              return;
+            }
+            usingLocalDaemon = false;
+          }
+
+          // Local daemon API unreachable from HTTPS iframe (e.g. Safari Mixed-Content block or daemon stopped):
+          // Offer Mac daemon in a new tab AND seamlessly continue with Cloud-Autopilot!
+          if (daemonTabBtn) daemonTabBtn.style.display = 'block';
+        }
+
+        // GitHub token comes from the user's private Firestore area (Settings) or Board vault, never from source code
         const { getBridgeToken } = await import('./integrationSecrets.js');
         ghToken = await getBridgeToken();
         if (!ghToken) {
-          finalFailure('⚠️ Kein GitHub-Token für den Cloud-Autopilot hinterlegt (Einstellungen → Verbindungen).');
+          let isSignedIn = false;
+          try {
+            const { auth } = await import('../firebase.js');
+            isSignedIn = Boolean(auth?.currentUser);
+          } catch {
+            /* ignore */
+          }
+          if (!isSignedIn) {
+            if (loginBtn) loginBtn.style.display = 'block';
+            finalFailure(
+              '⚠️ Du bist hier noch nicht mit deinem Cloud-Konto angemeldet – deshalb kann der Cloud-Autopilot (und dein gespeicherter Dienstplan) nicht geladen werden. Melde dich einmal kurz an, danach klappt es im Board dauerhaft automatisch.'
+            );
+          } else {
+            finalFailure('⚠️ Kein GitHub-Token für den Cloud-Autopilot hinterlegt (Einstellungen → Verbindungen).');
+          }
           return;
         }
 
@@ -938,7 +1057,12 @@ export function openCareManLiveWindow(targetYearMonth) {
                 appSwitchedFor2fa = false;
                 if (airlockBtn) airlockBtn.textContent = '🔓 Airlock 2FA öffnen (Face ID)';
                 try {
-                  window.location.href = airlockTargetUrl;
+                  if (isEmbeddedInParent) {
+                    const opened = window.open(airlockTargetUrl, '_top');
+                    if (!opened) window.location.href = airlockTargetUrl;
+                  } else {
+                    window.location.href = airlockTargetUrl;
+                  }
                 } catch { /* ignore */ }
                 // If Safari requires a direct tap (no automatic switch after 1.8s), highlight the button clearly
                 airlockHintTimer = setTimeout(() => {

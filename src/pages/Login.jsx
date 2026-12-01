@@ -5,7 +5,7 @@ import { Flame, ArrowRight, Lock, Mail } from 'lucide-react';
 import { hasPendingSiriAbruf } from '../utils/oneClickCareManSync';
 
 export default function Login() {
-    const { login, register, currentUser, skipLogin } = useAuth();
+    const { login, register, currentUser, skipLogin, isBoardEmbedded } = useAuth();
     const navigate = useNavigate();
     const [isLogin, setIsLogin] = useState(true);
     const [email, setEmail] = useState(() => {
@@ -78,6 +78,11 @@ export default function Login() {
                     <p style={{ color: 'var(--c-text-subtle)', fontSize: '14px', margin: 0 }}>
                         {isLogin ? 'Melde dich an, um fortzufahren' : 'Starte jetzt mit deiner Planung'}
                     </p>
+                    {isBoardEmbedded && isLogin && (
+                        <p style={{ color: 'var(--c-info)', fontSize: '12.5px', fontWeight: 600, margin: '10px 0 0 0', lineHeight: 1.4 }}>
+                            Einmalig im Board anmelden – danach werden Dienstplan &amp; DP-Aktualisierung dauerhaft automatisch synchronisiert.
+                        </p>
+                    )}
                     {hasPendingSiriAbruf() && (
                         <p style={{ color: 'var(--c-success-strong)', fontSize: '13px', fontWeight: 700, margin: '10px 0 0 0' }}>
                             🎙️ Sprachbefehl erkannt – nach der Anmeldung startet der Dienstplan-Abruf automatisch.

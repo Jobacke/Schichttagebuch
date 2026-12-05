@@ -1,9 +1,19 @@
 /**
- * Kommunikation mit dem Board (board.vjbackhaus.de), wenn das Schichttagebuch dort eingebettet ist.
- * Nachrichten gehen nur an das echte Board, und nur Antworten vom echten Board werden angenommen –
- * so kann keine fremde Seite, die die App einbettet, Token oder Anmeldedaten abgreifen oder unterschieben.
+ * Kommunikation mit den eigenen Boards (aufgaben.vjbackhaus.de, freizeit.vjbackhaus.de,
+ * familiendashboard.vjbackhaus.de, board.vjbackhaus.de), wenn das Schichttagebuch dort eingebettet ist.
+ * Nachrichten gehen nur an diese vertrauenswürdigen Board-Origins, und nur Antworten von dort
+ * werden angenommen – so kann keine fremde Seite Token oder Anmeldedaten abgreifen oder unterschieben.
  */
-export const BOARD_ORIGIN = 'https://board.vjbackhaus.de';
+export const BOARD_ORIGINS = [
+  'https://aufgaben.vjbackhaus.de',
+  'https://freizeit.vjbackhaus.de',
+  'https://familiendashboard.vjbackhaus.de',
+  'https://board.vjbackhaus.de'
+];
+export const BOARD_ORIGIN = BOARD_ORIGINS[0];
+
+const ALLOWED_BOARD_ORIGINS = new Set(BOARD_ORIGINS);
+let detectedBoardOrigin = '';
 
 export function isEmbedded() {
   try {
@@ -13,18 +23,53 @@ export function isEmbedded() {
   }
 }
 
-export function postToBoard(message) {
-  if (!isEmbedded()) return;
+export function getBoardOrigin() {
+  if (detectedBoardOrigin && ALLOWED_BOARD_ORIGINS.has(detectedBoardOrigin)) {
+    return detectedBoardOrigin;
+  }
+  if (typeof window === 'undefined') return '';
   try {
-    // Der Browser stellt die Nachricht nur zu, wenn das umgebende Fenster wirklich das Board ist
-    window.parent.postMessage(message, BOARD_ORIGIN);
+    const ancestors = window.location?.ancestorOrigins;
+    if (ancestors && ancestors.length > 0 && ALLOWED_BOARD_ORIGINS.has(ancestors[0])) {
+      detectedBoardOrigin = ancestors[0];
+      return detectedBoardOrigin;
+    }
   } catch {
     /* ignore */
+  }
+  try {
+    if (typeof document !== 'undefined' && document.referrer) {
+      const refOrigin = new URL(document.referrer).origin;
+      if (ALLOWED_BOARD_ORIGINS.has(refOrigin)) {
+        detectedBoardOrigin = refOrigin;
+        return detectedBoardOrigin;
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return '';
+}
+
+export function postToBoard(message) {
+  if (!isEmbedded()) return;
+  const knownOrigin = getBoardOrigin();
+  const targets = knownOrigin ? [knownOrigin] : BOARD_ORIGINS;
+  for (const origin of targets) {
+    try {
+      // Der Browser stellt die Nachricht nur zu, wenn das umgebende Fenster wirklich dieses Board ist
+      window.parent.postMessage(message, origin);
+    } catch {
+      /* ignore */
+    }
   }
 }
 
 export function isFromBoard(event) {
-  return !!event && event.origin === BOARD_ORIGIN && event.source === window.parent;
+  if (!event || event.source !== window.parent) return false;
+  if (!ALLOWED_BOARD_ORIGINS.has(event.origin)) return false;
+  detectedBoardOrigin = event.origin;
+  return true;
 }
 
 /**

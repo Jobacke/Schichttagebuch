@@ -311,51 +311,53 @@ export default function Layout() {
                     <div className="app-brand">
                         <img src="/logo.svg?v=5" alt="" className="app-brand-logo" />
                         <div className="app-brand-text">
-                            <span className="app-brand-title">Schichttagebuch</span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                                <span className="app-brand-title">Schichttagebuch</span>
+                                <span
+                                    className="app-version-chip"
+                                    role="button"
+                                    tabIndex={0}
+                                    style={{ cursor: 'pointer', marginLeft: 0 }}
+                                    title="Tippen zum Prüfen & Laden neuer Versionen"
+                                    onClick={async (e) => {
+                                        const el = e.currentTarget;
+                                        const orig = `v${APP_VERSION}`;
+                                        try {
+                                            const res = await fetch(`${import.meta.env.BASE_URL}version.json?t=${Date.now()}`, { cache: 'no-store' });
+                                            if (!res.ok) throw new Error('HTTP ' + res.status);
+                                            const d = await res.json();
+                                            const remote = d && typeof d.version === 'string' ? d.version.trim() : '';
+                                            if (remote && remote !== APP_VERSION) {
+                                                el.textContent = `Lade v${remote}…`;
+                                                try {
+                                                    if ('caches' in window) {
+                                                        const ks = await caches.keys();
+                                                        await Promise.all(ks.map((k) => caches.delete(k)));
+                                                    }
+                                                    if ('serviceWorker' in navigator) {
+                                                        const regs = await navigator.serviceWorker.getRegistrations();
+                                                        await Promise.all(regs.map((r) => r.update().catch(() => {})));
+                                                    }
+                                                } catch {}
+                                                const u = new URL(window.location.href);
+                                                u.searchParams.set('_r', String(Date.now()));
+                                                window.location.replace(u.toString());
+                                            } else {
+                                                el.textContent = `✓ v${APP_VERSION}`;
+                                                setTimeout(() => { el.textContent = orig; }, 1800);
+                                            }
+                                        } catch {
+                                            el.textContent = 'Offline';
+                                            setTimeout(() => { el.textContent = orig; }, 1800);
+                                        }
+                                    }}
+                                >
+                                    v{APP_VERSION}
+                                </span>
+                            </div>
                             <span className="app-brand-sub">Rettungsdienst · Dienstplan</span>
                         </div>
                     </div>
-                    <span
-                        className="app-version-chip"
-                        role="button"
-                        tabIndex={0}
-                        style={{ cursor: 'pointer' }}
-                        title="Tippen zum Prüfen & Laden neuer Versionen"
-                        onClick={async (e) => {
-                            const el = e.currentTarget;
-                            const orig = `Version ${APP_VERSION}`;
-                            try {
-                                const res = await fetch(`${import.meta.env.BASE_URL}version.json?t=${Date.now()}`, { cache: 'no-store' });
-                                if (!res.ok) throw new Error('HTTP ' + res.status);
-                                const d = await res.json();
-                                const remote = d && typeof d.version === 'string' ? d.version.trim() : '';
-                                if (remote && remote !== APP_VERSION) {
-                                    el.textContent = `Lade v${remote}…`;
-                                    try {
-                                        if ('caches' in window) {
-                                            const ks = await caches.keys();
-                                            await Promise.all(ks.map((k) => caches.delete(k)));
-                                        }
-                                        if ('serviceWorker' in navigator) {
-                                            const regs = await navigator.serviceWorker.getRegistrations();
-                                            await Promise.all(regs.map((r) => r.update().catch(() => {})));
-                                        }
-                                    } catch {}
-                                    const u = new URL(window.location.href);
-                                    u.searchParams.set('_r', String(Date.now()));
-                                    window.location.replace(u.toString());
-                                } else {
-                                    el.textContent = `✓ v${APP_VERSION} aktuell`;
-                                    setTimeout(() => { el.textContent = orig; }, 1800);
-                                }
-                            } catch {
-                                el.textContent = 'Offline';
-                                setTimeout(() => { el.textContent = orig; }, 1800);
-                            }
-                        }}
-                    >
-                        Version {APP_VERSION}
-                    </span>
                     <button
                         type="button"
                         className="icon-btn"
